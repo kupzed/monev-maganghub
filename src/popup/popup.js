@@ -18,6 +18,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnGenerate = document.getElementById('btnGenerate');
   const resultCard = document.getElementById('resultCard');
   const btnCopyAll = document.getElementById('btnCopyAll');
+  const scheduleDate = document.getElementById('scheduleDate');
+  const scheduleTime = document.getElementById('scheduleTime');
+  const btnSchedule = document.getElementById('btnSchedule');
+  const scheduleQueueCard = document.getElementById('scheduleQueueCard');
+  const scheduleQueue = document.getElementById('scheduleQueue');
 
   const resAktivitas = document.getElementById('resAktivitas');
   const resPembelajaran = document.getElementById('resPembelajaran');
@@ -33,6 +38,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   const formattedDate = today.toLocaleDateString('id-ID', options);
   const dateIso = today.toISOString().split('T')[0];
   currentDateStr.textContent = `Laporan Harian (${formattedDate})`;
+
+  const localDateValue = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+  scheduleDate.value = localDateValue(today);
+  scheduleDate.min = localDateValue(today);
+  const defaultSchedule = new Date(Date.now() + 5 * 60 * 1000);
+  scheduleTime.value = `${String(defaultSchedule.getHours()).padStart(2, '0')}:${String(defaultSchedule.getMinutes()).padStart(2, '0')}`;
 
   // Load Settings & Check Status
   let settings = await StorageUtil.getSettings();
@@ -278,6 +294,86 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnCopyAll.textContent = origText;
     }, 2000);
   });
+
+  const statusLabels = {
+    scheduled: 'Menunggu jadwal',
+    opening: 'Membuka halaman Monev…',
+    submitted: 'Tombol kirim berhasil dijalankan',
+    failed: 'Gagal'
+  };
+
+  async function renderScheduleQueue() {
+    const reports = await StorageUtil.getScheduledReports();
+    if (!reports.length) {
+      scheduleQueueCard.classList.add('hidden');
+      return;
+    }
+    scheduleQueueCard.classList.remove('hidden');
+    scheduleQueue.innerHTML = '';
+    reports.slice(0, 5).forEach((report) => {
+      const item = document.createElement('div');
+      item.className = 'schedule-item';
+      const when = new Date(report.scheduledAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+      const canCancel = report.status === 'scheduled';
+      item.innerHTML = `
+        <div class="schedule-item-info">
+          <div class="schedule-item-time"></div>
+          <div class="schedule-item-status ${report.status}"></div>
+        </div>
+        ${canCancel ? '<button class="btn-cancel-schedule">Batalkan</button>' : ''}
+      `;
+      item.querySelector('.schedule-item-time').textContent = when;
+      item.querySelector('.schedule-item-status').textContent = report.error
+        ? `${statusLabels[report.status] || report.status}: ${report.error}`
+        : (statusLabels[report.status] || report.status);
+      const cancel = item.querySelector('.btn-cancel-schedule');
+      if (cancel) {
+        cancel.addEventListener('click', async () => {
+          await chrome.runtime.sendMessage({ type: 'CANCEL_SCHEDULED_REPORT', id: report.id });
+          await renderScheduleQueue();
+        });
+      }
+      scheduleQueue.appendChild(item);
+    });
+  }
+
+  btnSchedule.addEventListener('click', async () => {
+    if (![resAktivitas, resPembelajaran, resKendala].every((el) => el.value.trim().length >= 100)) {
+      alert('Ketiga bagian laporan harus berisi minimal 100 karakter sebelum dijadwalkan.');
+      return;
+    }
+    if (!scheduleDate.value || !scheduleTime.value) {
+      alert('Pilih tanggal dan jam pengiriman terlebih dahulu.');
+      return;
+    }
+    const scheduledDate = new Date(`${scheduleDate.value}T${scheduleTime.value}:00`);
+    if (!Number.isFinite(scheduledDate.getTime()) || scheduledDate.getTime() <= Date.now()) {
+      alert('Waktu pengiriman harus berada di masa mendatang.');
+      return;
+    }
+    btnSchedule.disabled = true;
+    let createdReport = null;
+    try {
+      createdReport = await StorageUtil.addScheduledReport({
+        scheduledAt: scheduledDate.toISOString(),
+        reportDate: scheduleDate.value,
+        aktivitas: resAktivitas.value.trim(),
+        pembelajaran: resPembelajaran.value.trim(),
+        kendala: resKendala.value.trim()
+      });
+      const response = await chrome.runtime.sendMessage({ type: 'SCHEDULE_REPORT', report: createdReport });
+      if (!response?.success) throw new Error(response?.error || 'Alarm gagal dibuat.');
+      alert(`Laporan dijadwalkan pada ${scheduledDate.toLocaleString('id-ID')}.`);
+      await renderScheduleQueue();
+    } catch (err) {
+      if (createdReport) await StorageUtil.deleteScheduledReport(createdReport.id);
+      alert('Gagal menjadwalkan laporan: ' + err.message);
+    } finally {
+      btnSchedule.disabled = false;
+    }
+  });
+
+  renderScheduleQueue();
 
   // Copy Individual Sections
   document.querySelectorAll('.btn-copy-mini').forEach((btn) => {

@@ -115,6 +115,52 @@ const StorageUtil = {
     });
   },
 
+  /** Get locally queued one-time report deliveries. */
+  async getScheduledReports() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(['scheduledReports'], (res) => {
+        resolve(res.scheduledReports || []);
+      });
+    });
+  },
+
+  /** Create a one-time scheduled report. The background worker creates its alarm. */
+  async addScheduledReport(entry) {
+    const reports = await this.getScheduledReports();
+    const report = {
+      id: 'schedule_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+      createdAt: new Date().toISOString(),
+      scheduledAt: entry.scheduledAt,
+      reportDate: entry.reportDate,
+      aktivitas: entry.aktivitas || '',
+      pembelajaran: entry.pembelajaran || '',
+      kendala: entry.kendala || '',
+      status: 'scheduled',
+      error: ''
+    };
+    reports.unshift(report);
+    await chrome.storage.local.set({ scheduledReports: reports.slice(0, 50) });
+    return report;
+  },
+
+  /** Patch one scheduled report without replacing the rest of the queue. */
+  async updateScheduledReport(id, updates) {
+    const reports = await this.getScheduledReports();
+    const index = reports.findIndex((item) => item.id === id);
+    if (index === -1) return null;
+    reports[index] = { ...reports[index], ...updates };
+    await chrome.storage.local.set({ scheduledReports: reports });
+    return reports[index];
+  },
+
+  async deleteScheduledReport(id) {
+    const reports = await this.getScheduledReports();
+    await chrome.storage.local.set({
+      scheduledReports: reports.filter((item) => item.id !== id)
+    });
+    return true;
+  },
+
   /**
    * Get custom templates stored by user
    */

@@ -6,6 +6,8 @@
 importScripts('../utils/storage.js', '../utils/gemini.js');
 
 const ALARM_NAME = 'maganghub_daily_reminder';
+const REPORT_ALARM_PREFIX = 'maganghub_report_';
+const REPORT_WATCH_PREFIX = 'maganghub_report_watch_';
 
 /**
  * Calculate next reminder date timestamp
@@ -180,17 +182,69 @@ async function openMagangHubPage() {
   }
 }
 
+async function showReportNotification(title, message) {
+  return chrome.notifications.create('maganghub_report_status_' + Date.now(), {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
+    title,
+    message
+  });
+}
+
+async function runScheduledReport(id) {
+  const reports = await StorageUtil.getScheduledReports();
+  const report = reports.find((item) => item.id === id);
+  if (!report || report.status !== 'scheduled') return;
+
+  await StorageUtil.updateScheduledReport(id, { status: 'opening', openedAt: new Date().toISOString(), error: '' });
+  chrome.alarms.create(REPORT_WATCH_PREFIX + id, { when: Date.now() + 2 * 60 * 1000 });
+  const targetUrl = `https://monev.maganghub.kemnaker.go.id/dashboard/riwayat?date=${encodeURIComponent(report.reportDate)}&view=edit&mh_schedule=${encodeURIComponent(id)}`;
+  await chrome.tabs.create({ url: targetUrl, active: true });
+  await showReportNotification('Mengirim laporan MagangHub', 'Halaman Monev dibuka. Jangan tutup tab sampai proses selesai.');
+}
+
+async function restoreScheduledReportAlarms() {
+  const reports = await StorageUtil.getScheduledReports();
+  const now = Date.now();
+  for (const report of reports) {
+    if (report.status !== 'scheduled') continue;
+    const scheduledTime = new Date(report.scheduledAt).getTime();
+    if (!Number.isFinite(scheduledTime)) {
+      await StorageUtil.updateScheduledReport(report.id, { status: 'failed', error: 'Waktu jadwal tidak valid.' });
+      continue;
+    }
+    chrome.alarms.create(REPORT_ALARM_PREFIX + report.id, { when: Math.max(scheduledTime, now + 1000) });
+  }
+}
+
 // Lifecycle listeners
 chrome.runtime.onInstalled.addListener(() => {
   setupAlarm();
+  restoreScheduledReportAlarms();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   setupAlarm();
+  restoreScheduledReportAlarms();
 });
 
 // Alarm event listener
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name.startsWith(REPORT_WATCH_PREFIX)) {
+    const id = alarm.name.slice(REPORT_WATCH_PREFIX.length);
+    const reports = await StorageUtil.getScheduledReports();
+    const report = reports.find((item) => item.id === id);
+    if (report?.status === 'opening') {
+      const error = 'Halaman Monev tidak menyelesaikan proses dalam 2 menit. Periksa sesi login dan form laporan.';
+      await StorageUtil.updateScheduledReport(id, { status: 'failed', failedAt: new Date().toISOString(), error });
+      await showReportNotification('Pengiriman laporan gagal', error);
+    }
+    return;
+  }
+  if (alarm.name.startsWith(REPORT_ALARM_PREFIX)) {
+    await runScheduledReport(alarm.name.slice(REPORT_ALARM_PREFIX.length));
+    return;
+  }
   if (alarm.name === ALARM_NAME) {
     const data = await chrome.storage.local.get(['reminderSkipWeekends']);
     const skipWeekends = data.reminderSkipWeekends !== undefined ? data.reminderSkipWeekends : true;
@@ -228,6 +282,47 @@ chrome.notifications.onClicked.addListener(async (notificationId) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'RESCHEDULE_ALARM') {
     setupAlarm().then(() => sendResponse({ success: true }));
+    return true;
+  }
+
+  if (message.type === 'SCHEDULE_REPORT') {
+    (async () => {
+      try {
+        const report = message.report;
+        const when = new Date(report?.scheduledAt).getTime();
+        if (!report?.id || !Number.isFinite(when) || when <= Date.now()) throw new Error('Jadwal tidak valid.');
+        chrome.alarms.create(REPORT_ALARM_PREFIX + report.id, { when });
+        sendResponse({ success: true });
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+    })();
+    return true;
+  }
+
+  if (message.type === 'CANCEL_SCHEDULED_REPORT') {
+    (async () => {
+      await chrome.alarms.clear(REPORT_ALARM_PREFIX + message.id);
+      await chrome.alarms.clear(REPORT_WATCH_PREFIX + message.id);
+      await StorageUtil.deleteScheduledReport(message.id);
+      sendResponse({ success: true });
+    })();
+    return true;
+  }
+
+  if (message.type === 'REPORT_AUTOMATION_RESULT') {
+    (async () => {
+      await chrome.alarms.clear(REPORT_WATCH_PREFIX + message.id);
+      const updates = message.success
+        ? { status: 'submitted', submittedAt: new Date().toISOString(), error: '' }
+        : { status: 'failed', failedAt: new Date().toISOString(), error: message.error || 'Proses otomatis gagal.' };
+      await StorageUtil.updateScheduledReport(message.id, updates);
+      await showReportNotification(
+        message.success ? 'Laporan berhasil diproses' : 'Pengiriman laporan gagal',
+        message.success ? 'Form terisi dan tombol kirim Monev sudah dijalankan.' : updates.error
+      );
+      sendResponse({ success: true });
+    })();
     return true;
   }
 

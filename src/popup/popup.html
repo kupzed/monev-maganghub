@@ -116,6 +116,25 @@
           <button class="btn-copy-mini" data-target="resKendala">Salin Kendala</button>
         </div>
       </div>
+
+      <div class="schedule-box">
+        <div class="section-title">
+          <span>⏰ Kirim otomatis ke Monev</span>
+        </div>
+        <div class="schedule-fields">
+          <label>Tanggal <input id="scheduleDate" type="date"></label>
+          <label>Jam <input id="scheduleTime" type="time"></label>
+        </div>
+        <button id="btnSchedule" class="btn-schedule">Jadwalkan & Kirim Otomatis</button>
+        <p class="schedule-hint">Chrome harus aktif dan sesi login Monev masih berlaku.</p>
+      </div>
+    </div>
+
+    <div id="scheduleQueueCard" class="card hidden">
+      <div class="card-header">
+        <span class="card-title">🗓️ Antrean Pengiriman</span>
+      </div>
+      <div id="scheduleQueue" class="schedule-queue"></div>
     </div>
 
     <!-- Footer -->
