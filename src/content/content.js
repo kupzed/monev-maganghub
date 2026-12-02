@@ -787,6 +787,56 @@
     return null;
   }
 
+  function findSubmitButton() {
+    const elements = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).filter((el) => {
+      const rect = el.getBoundingClientRect();
+      const style = window.getComputedStyle(el);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && !el.disabled;
+    });
+    const labelOf = (el) => ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const exactLabels = ['kirim laporan', 'kirim', 'simpan laporan', 'simpan'];
+    for (const label of exactLabels) {
+      const matches = elements.filter((el) => labelOf(el) === label);
+      if (matches.length === 1) return matches[0];
+    }
+    const submitButtons = elements.filter((el) => el.matches('button[type="submit"], input[type="submit"]'));
+    return submitButtons.length === 1 ? submitButtons[0] : null;
+  }
+
+  const waitFor = (getter, timeout = 30000) => new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      const result = getter();
+      if (result) return resolve(result);
+      if (Date.now() - started >= timeout) return reject(new Error('Form laporan tidak ditemukan. Pastikan sesi Monev masih login.'));
+      setTimeout(check, 500);
+    };
+    check();
+  });
+
+  async function runScheduledAutomation() {
+    const scheduleId = new URLSearchParams(window.location.search).get('mh_schedule');
+    if (!scheduleId) return;
+    try {
+      const reports = await StorageUtil.getScheduledReports();
+      const report = reports.find((item) => item.id === scheduleId);
+      if (!report || report.status !== 'opening') throw new Error('Data jadwal tidak ditemukan atau sudah diproses.');
+
+      const textareas = await waitFor(findReportTextareas);
+      setNativeValue(textareas.aktivitas, report.aktivitas);
+      setNativeValue(textareas.pembelajaran, report.pembelajaran);
+      setNativeValue(textareas.kendala, report.kendala);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+
+      const submitButton = findSubmitButton();
+      if (!submitButton) throw new Error('Tombol Kirim/Simpan tidak ditemukan secara aman; form sudah diisi tetapi belum dikirim.');
+      submitButton.click();
+      await chrome.runtime.sendMessage({ type: 'REPORT_AUTOMATION_RESULT', id: scheduleId, success: true });
+    } catch (err) {
+      await chrome.runtime.sendMessage({ type: 'REPORT_AUTOMATION_RESULT', id: scheduleId, success: false, error: err.message });
+    }
+  }
+
   // Apply Highlight Glow Effect to Page Inputs
   function highlightElement(el) {
     el.style.transition = 'box-shadow 0.4s ease, border-color 0.4s ease';
@@ -821,4 +871,6 @@
       panel.classList.remove('open');
     }, 1200);
   });
+
+  runScheduledAutomation();
 })();
