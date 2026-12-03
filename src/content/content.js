@@ -711,6 +711,7 @@
       // Save to history
       if (typeof StorageUtil !== 'undefined') {
         await StorageUtil.addHistoryEntry({
+          dateStr: new URLSearchParams(window.location.search).get('date') || undefined,
           bullets,
           aktivitas: result.aktivitas,
           pembelajaran: result.pembelajaran,

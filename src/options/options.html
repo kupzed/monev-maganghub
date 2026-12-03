@@ -35,6 +35,10 @@
           <span class="nav-icon">📜</span>
           <span>Riwayat Logbook</span>
         </button>
+        <button class="nav-item" data-tab="tab-weekly">
+          <span class="nav-icon">📊</span>
+          <span>Weekly Report</span>
+        </button>
         <button class="nav-item" data-tab="tab-about">
           <span class="nav-icon">💡</span>
           <span>Panduan & Bantuan</span>
@@ -115,6 +119,14 @@
               </select>
               <span class="field-hint">Menentukan gaya penyusunan kalimat untuk bagian Aktivitas, Pembelajaran, dan Kendala.</span>
             </div>
+            <div class="form-group">
+              <label for="optReportLanguage">Bahasa Laporan</label>
+              <select id="optReportLanguage">
+                <option value="en">English (Default)</option>
+                <option value="id">Bahasa Indonesia</option>
+              </select>
+              <span class="field-hint">Berlaku untuk laporan harian dan weekly report.</span>
+            </div>
           </div>
 
           <div class="form-group" style="margin-top: 14px;">
@@ -155,6 +167,50 @@
 
         <div class="form-actions">
           <button id="btnSaveAiSettings" class="btn-primary">💾 Simpan Konfigurasi AI</button>
+        </div>
+      </section>
+
+      <section id="tab-weekly" class="tab-pane">
+        <div class="page-header">
+          <h1>📊 AI Weekly Report</h1>
+          <p>Pilih sendiri 1–5 laporan harian untuk dijadikan weekly report profesional.</p>
+        </div>
+        <div class="card weekly-status-card">
+          <div class="weekly-status-head">
+            <div>
+              <h3 class="card-title" id="weeklyPeriod">Pilih tanggal laporan</h3>
+              <p class="card-description" id="weeklyStatusText">Memeriksa riwayat laporan harian...</p>
+            </div>
+            <span class="weekly-count" id="weeklyCount">0/5 hari</span>
+          </div>
+          <div class="weekly-progress"><span id="weeklyProgressBar"></span></div>
+          <div class="form-grid weekly-controls">
+            <div class="form-group">
+              <label for="weeklyLanguage">Bahasa output</label>
+              <select id="weeklyLanguage" disabled><option value="en">English</option></select>
+              <span class="field-hint">Weekly report selalu dibuat dalam bahasa Inggris.</span>
+            </div>
+            <div class="form-group"><label for="weeklyTraineeName">Name</label><input type="text" id="weeklyTraineeName" placeholder="Nama trainee"></div>
+            <div class="form-group"><label for="weeklyBusinessUnit">BU</label><input type="text" id="weeklyBusinessUnit" placeholder="Business unit / division"></div>
+            <div class="form-group"><label for="weeklyInstructor">Instructor</label><input type="text" id="weeklyInstructor" placeholder="Nama mentor / instructor"></div>
+            <div class="form-group"><label for="weeklyManager">Manager</label><input type="text" id="weeklyManager" placeholder="Nama manager"></div>
+            <div class="form-group"><label for="weeklyLeader">Leader</label><input type="text" id="weeklyLeader" placeholder="Nama leader"></div>
+            <div class="form-group"><label for="weeklyTrainee">Trainee</label><input type="text" id="weeklyTrainee" placeholder="Otomatis dari nama depan" readonly><span class="field-hint">Otomatis memakai kata pertama dari field Name.</span></div>
+          </div>
+          <div id="weeklyProfileStatus" class="weekly-profile-status">Data identitas disimpan lokal di browser.</div>
+          <div class="weekly-date-section">
+            <div class="weekly-date-label"><strong>Tanggal dari Riwayat Logbook</strong><span>Pilih maksimal 5 tanggal</span></div>
+            <div id="weeklyDateOptions" class="weekly-date-options"></div>
+          </div>
+          <button id="btnGenerateWeekly" class="btn-primary">✨ Generate Weekly Report</button>
+        </div>
+        <div id="weeklyEmpty" class="card weekly-empty">Pilih minimal satu tanggal laporan untuk mulai membuat weekly report.</div>
+        <div id="weeklyResult" class="card" hidden>
+          <div class="weekly-result-head"><h3 class="card-title">Draft Weekly Report</h3><span id="weeklyModel" class="history-model"></span></div>
+          <div class="form-group"><label for="weeklySummary">Weekly overview</label><textarea id="weeklySummary" rows="3"></textarea></div>
+          <div id="weeklyDays" class="weekly-days"></div>
+          <div class="form-group"><label for="weeklySuggestion">Opinion and Suggestion</label><textarea id="weeklySuggestion" rows="3"></textarea></div>
+          <div class="weekly-actions"><button id="btnCopyWeekly" class="btn-secondary">📋 Salin</button><button id="btnExportWeekly" class="btn-secondary">📥 Download Excel Template</button><button id="btnSaveWeekly" class="btn-primary">💾 Simpan Perubahan</button></div>
         </div>
       </section>
 
@@ -307,6 +363,7 @@
   <script src="../utils/storage.js"></script>
   <script src="../utils/templates.js"></script>
   <script src="../utils/gemini.js"></script>
+  <script src="../utils/jszip.min.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

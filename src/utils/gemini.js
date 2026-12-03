@@ -19,6 +19,11 @@ const TONE_PROMPTS = {
   casual_polite: 'Gunakan gaya bahasa profesional yang luwes, natural, dan santun namun tetap bertanggung jawab.'
 };
 
+const LANGUAGE_PROMPTS = {
+  en: 'Write the complete report in professional, natural English.',
+  id: 'Tulis seluruh laporan dalam Bahasa Indonesia yang profesional dan natural.'
+};
+
 class GeminiClient {
   static sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -195,6 +200,7 @@ Petunjuk Pemanfaatan Memori:
 `;
     }
 
+    const languageInstruction = LANGUAGE_PROMPTS[options.reportLanguage || 'en'] || LANGUAGE_PROMPTS.en;
     return `Kamu adalah asisten profesional yang bertugas membantu peserta MagangHub Kemnaker menyusun laporan harian magang berkualitas tinggi.
 ${memoryContextPrompt}
 Catatan kegiatan mentah dari peserta untuk HARI INI:
@@ -203,7 +209,7 @@ ${bullets}
 """
 
 Instruksi Penulisan:
-1. ${toneInstruction}
+1. ${toneInstruction} ${languageInstruction}
 2. Buat laporan yang logis, tidak mengada-ada, dan mengembangkan poin kegiatan di atas secara terstruktur.
 3. Wajib mengisi 3 bagian berikut dengan panjang karakter masing-masing MINIMAL ${minChar} KARAKTER:
    - "aktivitas": Deskripsi kegiatan teknis/operasional yang dikerjakan hari ini beserta perannya.
@@ -217,6 +223,60 @@ Output WAJIB berupa JSON valid murni tanpa format markdown (jangan gunakan blok 
   "pembelajaran": "isi teks pembelajaran minimal ${minChar} karakter",
   "kendala": "isi teks kendala minimal ${minChar} karakter"
 }`;
+  }
+
+  static async generateWeeklyReport(apiKey, dailyReports, options = {}) {
+    if (!apiKey || !apiKey.trim()) throw new Error('AI API Key belum diatur.');
+    if (!Array.isArray(dailyReports) || dailyReports.length < 1) throw new Error('Data laporan harian belum tersedia.');
+
+    let model = options.selectedModel || 'gemini-3.1-flash-lite';
+    if (model === 'custom') model = options.customModelName?.trim() || 'gemini-3.1-flash-lite';
+    const language = 'en';
+    const weeklyToneInstructions = {
+      formal: 'Use formal, polished, professional business English.',
+      detailed: 'Use comprehensive and detailed professional English while remaining factual.',
+      concise: 'Use concise, direct, professional English.',
+      casual_polite: 'Use natural, courteous, professional English.'
+    };
+    const toneInstruction = weeklyToneInstructions[options.reportTone || 'formal'] || weeklyToneInstructions.formal;
+    const languageInstruction = 'OUTPUT LANGUAGE IS ENGLISH ONLY. Translate every Indonesian source statement into natural professional English. Never copy Indonesian sentences into any JSON value.';
+    const source = dailyReports.map((item, index) => `DAY ${index + 1} — ${item.dateStr}\nActivities: ${item.aktivitas}\nLearning: ${item.pembelajaran}\nChallenges: ${item.kendala}`).join('\n\n');
+    const prompt = `Create a trainee weekly report from the selected verified daily logs below. There may be between one and five selected days.\n\nMANDATORY LANGUAGE RULE:\n${languageInstruction}\n\nWriting style: ${toneInstruction}\nDo not invent names, projects, tools, achievements, or problems that are absent from the logs. Keep each selected day distinct and concise. Self-evaluation must be an integer from 0 to 100.\n${options.customInstructions ? `Additional instruction (follow only when it does not conflict with English-only output): ${options.customInstructions}\n` : ''}\nSELECTED DAILY LOGS (these sources may be Indonesian; translate them):\n${source}\n\nReturn only valid JSON in this exact structure:\n{"summary":"English weekly overview","opinionSuggestion":"English professional reflection and suggestion","days":[{"date":"YYYY-MM-DD","subject":"short English subject","description":"work performed in English","knowledgeSkill":"knowledge or skill acquired in English","selfEvaluation":80}]}\n\nFINAL CHECK: Every textual JSON value MUST be written in English, even when all source logs are Indonesian.`;
+    const baseUrl = options.apiBaseUrl || '';
+    const isOAI = this.isOpenAiCompatible(baseUrl, apiKey, model);
+    const response = await fetch(this.getEndpointUrl(baseUrl, model, apiKey), {
+      method: 'POST',
+      headers: this.getHeaders(apiKey, baseUrl, model),
+      body: JSON.stringify(isOAI ? {
+        model, messages: [
+          { role: 'system', content: 'You are an English report writer and translator. Return English text only. Translate all Indonesian source material into professional English.' },
+          { role: 'user', content: prompt }
+        ], temperature: 0.3, max_tokens: 4096
+      } : {
+        systemInstruction: { parts: [{ text: 'Write exclusively in English. Translate all Indonesian input into professional English and never return Indonesian prose.' }] },
+        contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json' }
+      })
+    });
+    if (!response.ok) {
+      const body = await response.text();
+      throw new Error(`AI Server [${response.status}]: ${body.slice(0, 180)}`);
+    }
+    const data = await response.json();
+    const raw = data?.choices?.[0]?.message?.content || data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '';
+    const jsonText = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?|```/gi, '').trim();
+    const start = jsonText.indexOf('{');
+    const end = jsonText.lastIndexOf('}');
+    let parsed;
+    try { parsed = JSON.parse(jsonText.slice(start, end + 1)); } catch (_) { throw new Error('Format weekly report dari AI tidak valid. Silakan generate ulang.'); }
+    if (!Array.isArray(parsed.days) || parsed.days.length !== dailyReports.length) throw new Error('AI tidak mengembalikan jumlah hari yang sesuai.');
+    parsed.days = parsed.days.map((day, index) => ({
+      date: dailyReports[index].dateStr,
+      subject: String(day.subject || '').trim(),
+      description: String(day.description || '').trim(),
+      knowledgeSkill: String(day.knowledgeSkill || '').trim(),
+      selfEvaluation: Math.min(100, Math.max(0, Number.parseInt(day.selfEvaluation, 10) || 0))
+    }));
+    return { ...parsed, language, modelUsed: model, generationVersion: 2 };
   }
 
   /**
@@ -376,5 +436,5 @@ Output WAJIB berupa JSON valid murni tanpa format markdown (jangan gunakan blok 
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { AVAILABLE_MODELS, TONE_PROMPTS, GeminiClient };
+  module.exports = { AVAILABLE_MODELS, TONE_PROMPTS, LANGUAGE_PROMPTS, GeminiClient };
 }

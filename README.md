@@ -20,6 +20,7 @@
 - ⏰ **Alarm & Notifikasi Pengingat**: Pengingat harian otomatis pada jam pulang (misal 17:00) dengan opsi otomatis melewati akhir pekan (Sabtu/Minggu).
 - 🗓️ **Pengiriman Terjadwal**: Jadwalkan hasil laporan sekali kirim; ekstensi membuka Monev, mengisi form, dan menjalankan tombol Kirim/Simpan secara otomatis selama Chrome aktif dan sesi login masih berlaku.
 - 📜 **Riwayat Logbook & Fitur Ekspor**: Menyimpan arsip lokal seluruh laporan yang pernah dibuat dan dapat diekspor ke format **Markdown (.md)**, **JSON**, atau **CSV** untuk bahan laporan akhir magang / portofolio.
+- 📊 **AI Weekly Report ke Template Excel**: Pilih sendiri 1–5 tanggal dari riwayat logbook, lalu AI menyusun weekly report berbahasa Inggris atau Indonesia dan mengisi template `.xlsx` bawaan tanpa menghilangkan format maupun styling aslinya.
 - 🔒 **100% Aman & Privat**: Seluruh data dan API Key disimpan di `chrome.storage.local` milik browser kamu.
 
 ---

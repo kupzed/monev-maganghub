@@ -16,6 +16,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const groupCustomModel = document.getElementById('groupCustomModel');
   const optCustomModel = document.getElementById('optCustomModel');
   const optTone = document.getElementById('optTone');
+  const optReportLanguage = document.getElementById('optReportLanguage');
   const optCustomInstructions = document.getElementById('optCustomInstructions');
   const optEnableMemoryContext = document.getElementById('optEnableMemoryContext');
   const optMemoryContextCount = document.getElementById('optMemoryContextCount');
@@ -42,6 +43,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnExportJson = document.getElementById('btnExportJson');
   const btnExportCsv = document.getElementById('btnExportCsv');
   const btnClearHistory = document.getElementById('btnClearHistory');
+
+  // Weekly Report Elements
+  const weeklyLanguage = document.getElementById('weeklyLanguage');
+  const weeklyDateOptions = document.getElementById('weeklyDateOptions');
+  const weeklyTraineeName = document.getElementById('weeklyTraineeName');
+  const weeklyBusinessUnit = document.getElementById('weeklyBusinessUnit');
+  const weeklyInstructor = document.getElementById('weeklyInstructor');
+  const weeklyManager = document.getElementById('weeklyManager');
+  const weeklyLeader = document.getElementById('weeklyLeader');
+  const weeklyTrainee = document.getElementById('weeklyTrainee');
+  const weeklyProfileStatus = document.getElementById('weeklyProfileStatus');
+  const btnGenerateWeekly = document.getElementById('btnGenerateWeekly');
+  const btnExportWeekly = document.getElementById('btnExportWeekly');
+  const btnCopyWeekly = document.getElementById('btnCopyWeekly');
+  const btnSaveWeekly = document.getElementById('btnSaveWeekly');
 
   // Toast Notification Helper
   function showToast(message, type = 'info') {
@@ -111,6 +127,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   optModel.addEventListener('change', updateCustomModelVisibility);
 
   optTone.value = settings.reportTone || 'formal';
+  optReportLanguage.value = settings.reportLanguage || 'en';
   optCustomInstructions.value = settings.customInstructions || '';
   optEnableMemoryContext.checked = settings.enableMemoryContext !== undefined ? settings.enableMemoryContext : true;
   optMemoryContextCount.value = String(settings.memoryContextCount || 3);
@@ -118,6 +135,48 @@ document.addEventListener('DOMContentLoaded', async () => {
   optReminderEnabled.checked = settings.reminderEnabled !== undefined ? settings.reminderEnabled : true;
   optReminderTime.value = settings.reminderTime || '17:00';
   optSkipWeekends.checked = settings.reminderSkipWeekends !== undefined ? settings.reminderSkipWeekends : true;
+  weeklyLanguage.value = 'en';
+  weeklyTraineeName.value = settings.weeklyTraineeName || '';
+  weeklyBusinessUnit.value = settings.weeklyBusinessUnit || '';
+  weeklyInstructor.value = settings.weeklyInstructor || '';
+  weeklyManager.value = settings.weeklyManager || '';
+  weeklyLeader.value = settings.weeklyLeader || '';
+  weeklyTrainee.value = (settings.weeklyTraineeName || '').trim().split(/\s+/)[0] || settings.weeklyTrainee || '';
+
+  function getFirstName(fullName) {
+    return (fullName || '').trim().split(/\s+/)[0] || '';
+  }
+
+  async function saveWeeklyProfile() {
+    weeklyTrainee.value = getFirstName(weeklyTraineeName.value);
+    weeklyProfileStatus.textContent = 'Menyimpan data identitas...';
+    weeklyProfileStatus.className = 'weekly-profile-status saving';
+    await StorageUtil.saveSettings({
+      weeklyTraineeName: weeklyTraineeName.value.trim(),
+      weeklyBusinessUnit: weeklyBusinessUnit.value.trim(),
+      weeklyInstructor: weeklyInstructor.value.trim(),
+      weeklyManager: weeklyManager.value.trim(),
+      weeklyLeader: weeklyLeader.value.trim(),
+      weeklyTrainee: weeklyTrainee.value
+    });
+    weeklyProfileStatus.textContent = 'Tersimpan lokal di browser.';
+    weeklyProfileStatus.className = 'weekly-profile-status saved';
+  }
+
+  let weeklyProfileSaveTimer;
+  [weeklyTraineeName, weeklyBusinessUnit, weeklyInstructor, weeklyManager, weeklyLeader].forEach((field) => {
+    field.addEventListener('input', () => {
+      if (field === weeklyTraineeName) weeklyTrainee.value = getFirstName(field.value);
+      weeklyProfileStatus.textContent = 'Perubahan belum disimpan...';
+      weeklyProfileStatus.className = 'weekly-profile-status saving';
+      clearTimeout(weeklyProfileSaveTimer);
+      weeklyProfileSaveTimer = setTimeout(() => saveWeeklyProfile().catch(() => {
+        weeklyProfileStatus.textContent = 'Gagal menyimpan data lokal.';
+        weeklyProfileStatus.className = 'weekly-profile-status';
+      }), 500);
+    });
+    field.addEventListener('change', () => saveWeeklyProfile());
+  });
 
   if (settings.geminiApiKey) {
     apiKeyStatusText.textContent = 'Status: API Key tersimpan.';
@@ -213,6 +272,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       selectedModel: model,
       customModelName: customModel,
       reportTone: tone,
+      reportLanguage: optReportLanguage.value,
       customInstructions: customInstructions,
       enableMemoryContext: enableMemory,
       memoryContextCount: memoryCount
@@ -220,6 +280,237 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     showToast('Konfigurasi AI & Endpoint berhasil disimpan!', 'success');
   });
+
+  // Weekly Report
+  let currentWeeklyReport = null;
+  let currentWeekDays = [];
+  let availableDailyReports = new Map();
+  const selectedWeeklyDates = new Set();
+
+  function getLocalDateKey(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  function getSelectionMeta() {
+    const dates = [...selectedWeeklyDates].sort();
+    return {
+      dates,
+      start: dates[0] || '',
+      end: dates[dates.length - 1] || '',
+      key: dates.length ? `selected_${dates.join('_')}` : ''
+    };
+  }
+
+  function collectWeeklyForm() {
+    if (!currentWeeklyReport) return null;
+    const days = [...document.querySelectorAll('.weekly-day')].map((row) => ({
+      date: row.dataset.date,
+      subject: row.querySelector('[data-field="subject"]').value.trim(),
+      description: row.querySelector('[data-field="description"]').value.trim(),
+      knowledgeSkill: row.querySelector('[data-field="knowledgeSkill"]').value.trim(),
+      selfEvaluation: Math.min(100, Math.max(0, parseInt(row.querySelector('[data-field="selfEvaluation"]').value, 10) || 0))
+    }));
+    return {
+      ...currentWeeklyReport,
+      weekKey: getSelectionMeta().key,
+      selectedDates: getSelectionMeta().dates,
+      periodStart: getSelectionMeta().start,
+      periodEnd: getSelectionMeta().end,
+      language: 'en',
+      traineeName: weeklyTraineeName.value.trim(),
+      businessUnit: weeklyBusinessUnit.value.trim(),
+      instructor: weeklyInstructor.value.trim(),
+      manager: weeklyManager.value.trim(),
+      leader: weeklyLeader.value.trim(),
+      trainee: weeklyTrainee.value.trim(),
+      summary: document.getElementById('weeklySummary').value.trim(),
+      opinionSuggestion: document.getElementById('weeklySuggestion').value.trim(),
+      days
+    };
+  }
+
+  function renderWeeklyResult(report) {
+    currentWeeklyReport = report;
+    document.getElementById('weeklyEmpty').hidden = true;
+    document.getElementById('weeklyResult').hidden = false;
+    document.getElementById('weeklyModel').textContent = report.modelUsed || 'AI';
+    document.getElementById('weeklySummary').value = report.summary || '';
+    document.getElementById('weeklySuggestion').value = report.opinionSuggestion || '';
+    const container = document.getElementById('weeklyDays');
+    container.innerHTML = '';
+    report.days.forEach((day, index) => {
+      const row = document.createElement('div');
+      row.className = 'weekly-day';
+      row.dataset.date = day.date;
+      row.innerHTML = `<h4>Day ${index + 1} · ${day.date}</h4><div class="weekly-day-grid">
+        <div class="form-group"><label>Subject</label><textarea data-field="subject"></textarea></div>
+        <div class="form-group"><label>Description Of Subject</label><textarea data-field="description"></textarea></div>
+        <div class="form-group"><label>Knowledge / Skill Acquired</label><textarea data-field="knowledgeSkill"></textarea></div>
+        <div class="form-group"><label>Self Evaluation</label><input type="number" min="0" max="100" data-field="selfEvaluation"></div>
+      </div>`;
+      row.querySelector('[data-field="subject"]').value = day.subject || '';
+      row.querySelector('[data-field="description"]').value = day.description || '';
+      row.querySelector('[data-field="knowledgeSkill"]').value = day.knowledgeSkill || '';
+      row.querySelector('[data-field="selfEvaluation"]').value = day.selfEvaluation || 0;
+      container.appendChild(row);
+    });
+  }
+
+  function renderDateOptions() {
+    weeklyDateOptions.innerHTML = '';
+    const entries = [...availableDailyReports.entries()].sort(([a], [b]) => b.localeCompare(a));
+    if (entries.length === 0) {
+      weeklyDateOptions.innerHTML = '<span class="weekly-date-empty">Belum ada tanggal di Riwayat Logbook.</span>';
+      return;
+    }
+    entries.forEach(([date]) => {
+      const label = document.createElement('label');
+      label.className = 'weekly-date-option';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = date;
+      input.checked = selectedWeeklyDates.has(date);
+      input.disabled = selectedWeeklyDates.size >= 5 && !input.checked;
+      const text = document.createElement('span');
+      text.textContent = new Date(`${date}T12:00:00`).toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      input.addEventListener('change', async () => {
+        if (input.checked && selectedWeeklyDates.size >= 5) {
+          input.checked = false;
+          showToast('Maksimal hanya 5 tanggal yang dapat dipilih.', 'error');
+          return;
+        }
+        if (input.checked) selectedWeeklyDates.add(date);
+        else selectedWeeklyDates.delete(date);
+        await updateSelectedDatesState();
+      });
+      label.append(input, text);
+      weeklyDateOptions.appendChild(label);
+    });
+  }
+
+  async function updateSelectedDatesState() {
+    const selection = getSelectionMeta();
+    currentWeekDays = selection.dates.map((date) => availableDailyReports.get(date)).filter(Boolean);
+    const count = currentWeekDays.length;
+    document.getElementById('weeklyPeriod').textContent = count ? `${selection.start}${selection.end !== selection.start ? ` — ${selection.end}` : ''}` : 'Pilih tanggal laporan';
+    document.getElementById('weeklyCount').textContent = `${count}/5 hari`;
+    document.getElementById('weeklyProgressBar').style.width = `${count * 20}%`;
+    document.getElementById('weeklyStatusText').textContent = count ? `${count} tanggal dipilih. Hanya tanggal ini yang akan diproses.` : 'Pilih minimal satu dan maksimal lima tanggal dari riwayat.';
+    btnGenerateWeekly.disabled = count === 0;
+    renderDateOptions();
+    const saved = selection.key ? (await StorageUtil.getWeeklyReports()).find((item) => item.weekKey === selection.key && item.language === 'en' && item.generationVersion >= 2) : null;
+    if (saved) renderWeeklyResult(saved);
+    else {
+      currentWeeklyReport = null;
+      document.getElementById('weeklyResult').hidden = true;
+      document.getElementById('weeklyEmpty').hidden = false;
+    }
+  }
+
+  async function refreshWeeklyState() {
+    const history = await StorageUtil.getHistory();
+    const unique = new Map();
+    history.forEach((item) => {
+      const key = item.dateStr || getLocalDateKey(item.timestamp);
+      if (key && !unique.has(key)) unique.set(key, item);
+    });
+    availableDailyReports = unique;
+    for (const date of [...selectedWeeklyDates]) if (!unique.has(date)) selectedWeeklyDates.delete(date);
+    await updateSelectedDatesState();
+  }
+
+  async function generateWeekly() {
+    if (currentWeekDays.length < 1 || currentWeekDays.length > 5) return;
+    btnGenerateWeekly.disabled = true;
+    btnGenerateWeekly.textContent = '⏳ Generating...';
+    try {
+      await saveWeeklyProfile();
+      const latestSettings = await StorageUtil.getSettings();
+      const generated = await GeminiClient.generateWeeklyReport(latestSettings.geminiApiKey, currentWeekDays, { ...latestSettings, reportLanguage: 'en' });
+      const selection = getSelectionMeta();
+      const report = await StorageUtil.saveWeeklyReport({ ...generated, weekKey: selection.key, selectedDates: selection.dates, periodStart: selection.start, periodEnd: selection.end, traineeName: weeklyTraineeName.value.trim(), businessUnit: weeklyBusinessUnit.value.trim(), instructor: weeklyInstructor.value.trim(), manager: weeklyManager.value.trim(), leader: weeklyLeader.value.trim(), trainee: weeklyTrainee.value.trim() });
+      renderWeeklyResult(report);
+      showToast(`Weekly report berhasil dibuat dari ${currentWeekDays.length} tanggal pilihan.`, 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+    finally { btnGenerateWeekly.disabled = currentWeekDays.length === 0; btnGenerateWeekly.textContent = '✨ Generate Weekly Report'; }
+  }
+
+  btnGenerateWeekly.addEventListener('click', generateWeekly);
+
+  btnSaveWeekly.addEventListener('click', async () => {
+    const report = collectWeeklyForm();
+    if (!report) return;
+    await StorageUtil.saveWeeklyReport(report);
+    await StorageUtil.saveSettings({ weeklyTraineeName: report.traineeName, weeklyBusinessUnit: report.businessUnit, weeklyInstructor: report.instructor, weeklyManager: report.manager, weeklyLeader: report.leader, weeklyTrainee: report.trainee });
+    currentWeeklyReport = report;
+    showToast('Perubahan weekly report tersimpan.', 'success');
+  });
+
+  btnCopyWeekly.addEventListener('click', async () => {
+    const report = collectWeeklyForm();
+    if (!report) return;
+    const text = report.days.map((day) => `${day.date}\n${day.subject}\n${day.description}\n${day.knowledgeSkill}\nSelf Evaluation: ${day.selfEvaluation}%`).join('\n\n');
+    await navigator.clipboard.writeText(`${report.summary}\n\n${text}\n\nOpinion and Suggestion:\n${report.opinionSuggestion}`);
+    showToast('Weekly report disalin.', 'success');
+  });
+
+  btnExportWeekly.addEventListener('click', async () => {
+    const report = collectWeeklyForm();
+    if (!report) return;
+    try {
+      await saveWeeklyProfile();
+      const response = await fetch(chrome.runtime.getURL('TEMPLATE WEEKLY REPORT TERBARU 30 OKTOBER 2026.xlsx'));
+      if (!response.ok) throw new Error('Template Excel tidak dapat dibaca.');
+      const zip = await JSZip.loadAsync(await response.arrayBuffer());
+      const sheetPath = 'xl/worksheets/sheet1.xml';
+      const xml = await zip.file(sheetPath).async('string');
+      const documentXml = new DOMParser().parseFromString(xml, 'application/xml');
+      if (documentXml.querySelector('parsererror')) throw new Error('Struktur worksheet template tidak valid.');
+      const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+      const setCell = (address, value, numeric = false) => {
+        const cell = documentXml.querySelector(`c[r="${address}"]`);
+        if (!cell) throw new Error(`Sel ${address} tidak ditemukan pada template.`);
+        while (cell.firstChild) cell.removeChild(cell.firstChild);
+        if (numeric) {
+          cell.removeAttribute('t');
+          const valueNode = documentXml.createElementNS(namespace, 'v');
+          valueNode.textContent = String(value);
+          cell.appendChild(valueNode);
+        } else {
+          cell.setAttribute('t', 'inlineStr');
+          const inline = documentXml.createElementNS(namespace, 'is');
+          const textNode = documentXml.createElementNS(namespace, 't');
+          textNode.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+          textNode.textContent = String(value || '');
+          inline.appendChild(textNode);
+          cell.appendChild(inline);
+        }
+      };
+      setCell('D3', report.traineeName || report.trainee || '');
+      setCell('D4', report.businessUnit || '');
+      setCell('D5', `${report.periodStart} - ${report.periodEnd}`);
+      setCell('J2', report.manager || '');
+      setCell('K2', report.leader || '');
+      setCell('L2', report.trainee || report.traineeName || '');
+      report.days.slice(0, 5).forEach((day, index) => {
+        const row = 8 + index;
+        setCell(`A${row}`, day.date);
+        setCell(`C${row}`, [report.businessUnit, day.subject].filter(Boolean).join(' - '));
+        setCell(`E${row}`, report.instructor || '');
+        setCell(`G${row}`, day.description);
+        setCell(`J${row}`, day.knowledgeSkill);
+        setCell(`L${row}`, day.selfEvaluation / 100, true);
+      });
+      setCell('A14', report.opinionSuggestion || report.summary || '');
+      zip.file(sheetPath, new XMLSerializer().serializeToString(documentXml));
+      const output = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', compression: 'DEFLATE' });
+      downloadFile(output, `weekly-report-${report.weekKey}.xlsx`, output.type);
+      showToast('Template Excel berhasil diisi dan diunduh.', 'success');
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+
+  document.querySelector('[data-tab="tab-weekly"]').addEventListener('click', refreshWeeklyState);
 
   // Save Reminder Settings
   btnSaveReminderSettings.addEventListener('click', async () => {
@@ -455,7 +746,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Export File Helper
   function downloadFile(content, fileName, mimeType) {
-    const blob = new Blob([content], { type: mimeType });
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

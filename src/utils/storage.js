@@ -10,6 +10,13 @@ const DEFAULT_SETTINGS = {
   customModelName: '',
   reportTone: 'formal', // 'formal', 'detailed', 'concise', 'casual_polite'
   customInstructions: '',
+  reportLanguage: 'en',
+  weeklyTraineeName: '',
+  weeklyBusinessUnit: '',
+  weeklyInstructor: '',
+  weeklyManager: '',
+  weeklyLeader: '',
+  weeklyTrainee: '',
   reminderEnabled: true,
   reminderTime: '17:00',
   reminderSkipWeekends: true,
@@ -70,10 +77,13 @@ const StorageUtil = {
    */
   async addHistoryEntry(entry) {
     const history = await this.getHistory();
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const suppliedDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.dateStr || '') ? entry.dateStr : localDate;
     const newEntry = {
       id: 'log_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
       timestamp: new Date().toISOString(),
-      dateStr: new Date().toISOString().split('T')[0],
+      dateStr: suppliedDate,
       bullets: entry.bullets || '',
       aktivitas: entry.aktivitas || '',
       pembelajaran: entry.pembelajaran || '',
@@ -113,6 +123,27 @@ const StorageUtil = {
         resolve(true);
       });
     });
+  },
+
+  async getWeeklyReports() {
+    return new Promise((resolve) => {
+      chrome.storage.local.get(['weeklyReports'], (res) => resolve(res.weeklyReports || []));
+    });
+  },
+
+  async saveWeeklyReport(entry) {
+    const reports = await this.getWeeklyReports();
+    const index = reports.findIndex((item) => item.weekKey === entry.weekKey);
+    const report = {
+      id: index >= 0 ? reports[index].id : 'weekly_' + Date.now(),
+      createdAt: index >= 0 ? reports[index].createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      ...entry
+    };
+    if (index >= 0) reports[index] = report;
+    else reports.unshift(report);
+    await chrome.storage.local.set({ weeklyReports: reports.slice(0, 52) });
+    return report;
   },
 
   /** Get locally queued one-time report deliveries. */
