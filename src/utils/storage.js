@@ -88,7 +88,8 @@ const StorageUtil = {
       aktivitas: entry.aktivitas || '',
       pembelajaran: entry.pembelajaran || '',
       kendala: entry.kendala || '',
-      modelUsed: entry.modelUsed || 'gemini-3.1-flash-lite'
+      modelUsed: entry.modelUsed || 'gemini-3.1-flash-lite',
+      source: entry.source || 'ai'
     };
 
     history.unshift(newEntry);

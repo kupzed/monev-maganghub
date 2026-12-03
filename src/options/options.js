@@ -43,6 +43,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnExportJson = document.getElementById('btnExportJson');
   const btnExportCsv = document.getElementById('btnExportCsv');
   const btnClearHistory = document.getElementById('btnClearHistory');
+  const manualHistoryDate = document.getElementById('manualHistoryDate');
+  const manualHistoryBullets = document.getElementById('manualHistoryBullets');
+  const manualHistoryActivity = document.getElementById('manualHistoryActivity');
+  const manualHistoryLearning = document.getElementById('manualHistoryLearning');
+  const manualHistoryChallenge = document.getElementById('manualHistoryChallenge');
+  const btnSaveManualHistory = document.getElementById('btnSaveManualHistory');
 
   // Weekly Report Elements
   const weeklyLanguage = document.getElementById('weeklyLanguage');
@@ -58,6 +64,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const btnExportWeekly = document.getElementById('btnExportWeekly');
   const btnCopyWeekly = document.getElementById('btnCopyWeekly');
   const btnSaveWeekly = document.getElementById('btnSaveWeekly');
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>'"]/g, (char) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+    })[char]);
+  }
 
   // Toast Notification Helper
   function showToast(message, type = 'info') {
@@ -142,6 +154,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   weeklyManager.value = settings.weeklyManager || '';
   weeklyLeader.value = settings.weeklyLeader || '';
   weeklyTrainee.value = (settings.weeklyTraineeName || '').trim().split(/\s+/)[0] || settings.weeklyTrainee || '';
+  manualHistoryDate.value = getLocalDateKey(new Date());
 
   function getFirstName(fullName) {
     return (fullName || '').trim().split(/\s+/)[0] || '';
@@ -630,6 +643,53 @@ document.addEventListener('DOMContentLoaded', async () => {
   // History / Logbook Management
   let allHistory = [];
 
+  btnSaveManualHistory.addEventListener('click', async () => {
+    const dateStr = manualHistoryDate.value;
+    const bullets = manualHistoryBullets.value.trim();
+    const aktivitas = manualHistoryActivity.value.trim();
+    const pembelajaran = manualHistoryLearning.value.trim();
+    const kendala = manualHistoryChallenge.value.trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      showToast('Pilih tanggal laporan terlebih dahulu.', 'error');
+      manualHistoryDate.focus();
+      return;
+    }
+    if (!aktivitas && !pembelajaran && !kendala) {
+      showToast('Isi minimal salah satu bagian laporan.', 'error');
+      manualHistoryActivity.focus();
+      return;
+    }
+    const sameDateExists = allHistory.some((item) => item.dateStr === dateStr);
+    if (sameDateExists && !confirm(`Sudah ada laporan pada ${dateStr}. Tambahkan entri manual baru? Entri terbaru akan dipakai untuk Weekly Report.`)) return;
+
+    btnSaveManualHistory.disabled = true;
+    btnSaveManualHistory.textContent = '⏳ Menyimpan...';
+    try {
+      await StorageUtil.addHistoryEntry({
+        dateStr,
+        bullets: bullets || 'Entri logbook manual',
+        aktivitas,
+        pembelajaran,
+        kendala,
+        modelUsed: 'Manual',
+        source: 'manual'
+      });
+      manualHistoryBullets.value = '';
+      manualHistoryActivity.value = '';
+      manualHistoryLearning.value = '';
+      manualHistoryChallenge.value = '';
+      await loadHistory();
+      await refreshWeeklyState();
+      showToast(`Logbook manual tanggal ${dateStr} berhasil disimpan.`, 'success');
+    } catch (err) {
+      showToast(`Gagal menyimpan: ${err.message}`, 'error');
+    } finally {
+      btnSaveManualHistory.disabled = false;
+      btnSaveManualHistory.textContent = '💾 Simpan ke Riwayat';
+    }
+  });
+
   async function loadHistory() {
     allHistory = await StorageUtil.getHistory();
     renderHistoryList(allHistory);
@@ -650,41 +710,41 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     items.forEach((item) => {
-      const dateFormatted = new Date(item.timestamp).toLocaleString('id-ID', {
+      const reportDate = item.dateStr ? new Date(`${item.dateStr}T12:00:00`) : new Date(item.timestamp);
+      const dateFormatted = reportDate.toLocaleDateString('id-ID', {
+        weekday: 'short',
         day: 'numeric',
         month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
+        year: 'numeric'
       });
 
       const el = document.createElement('div');
       el.className = 'history-item';
       el.innerHTML = `
         <div class="history-item-header">
-          <span class="history-date">📅 ${dateFormatted}</span>
-          <span class="history-model">${item.modelUsed || 'Gemini'}</span>
+          <span class="history-date">📅 ${escapeHtml(dateFormatted)}</span>
+          <span class="history-model">${escapeHtml(item.modelUsed || 'Gemini')}</span>
         </div>
         <div style="font-size:12px; color:#64748b; background:#f8fafc; padding:6px 10px; border-radius:6px; border:1px dashed #e2e8f0;">
-          <strong>Poin Mentah:</strong> ${item.bullets}
+          <strong>Poin Mentah:</strong> ${escapeHtml(item.bullets)}
         </div>
         <div class="history-content">
           <div class="history-col">
-            <div class="history-col-title">1. Aktivitas (${item.aktivitas.length} char)</div>
-            <div class="history-col-text">${item.aktivitas}</div>
+            <div class="history-col-title">1. Aktivitas (${(item.aktivitas || '').length} char)</div>
+            <div class="history-col-text">${escapeHtml(item.aktivitas)}</div>
           </div>
           <div class="history-col">
-            <div class="history-col-title">2. Pembelajaran (${item.pembelajaran.length} char)</div>
-            <div class="history-col-text">${item.pembelajaran}</div>
+            <div class="history-col-title">2. Pembelajaran (${(item.pembelajaran || '').length} char)</div>
+            <div class="history-col-text">${escapeHtml(item.pembelajaran)}</div>
           </div>
           <div class="history-col">
-            <div class="history-col-title">3. Kendala (${item.kendala.length} char)</div>
-            <div class="history-col-text">${item.kendala}</div>
+            <div class="history-col-title">3. Kendala (${(item.kendala || '').length} char)</div>
+            <div class="history-col-text">${escapeHtml(item.kendala)}</div>
           </div>
         </div>
         <div class="history-item-actions">
-          <button class="btn-secondary-sm btn-copy-history" data-id="${item.id}">📋 Salin Format Lengkap</button>
-          <button class="btn-danger-sm btn-del-history" data-id="${item.id}">🗑️ Hapus</button>
+          <button class="btn-secondary-sm btn-copy-history" data-id="${escapeHtml(item.id)}">📋 Salin Format Lengkap</button>
+          <button class="btn-danger-sm btn-del-history" data-id="${escapeHtml(item.id)}">🗑️ Hapus</button>
         </div>
       `;
       historyListContainer.appendChild(el);

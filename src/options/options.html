@@ -316,6 +316,32 @@
           </div>
         </div>
 
+        <div class="card manual-history-card">
+          <div class="manual-history-heading">
+            <div>
+              <h3 class="card-title">➕ Tambah Logbook Manual</h3>
+              <p class="card-description">Tambahkan laporan yang terlewat pada tanggal mana pun. Entri terbaru pada tanggal yang sama akan dipakai oleh Weekly Report.</p>
+            </div>
+            <span class="history-model">Manual</span>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="manualHistoryDate">Tanggal laporan</label>
+              <input type="date" id="manualHistoryDate">
+            </div>
+            <div class="form-group">
+              <label for="manualHistoryBullets">Catatan singkat / poin mentah</label>
+              <input type="text" id="manualHistoryBullets" placeholder="Contoh: Melanjutkan implementasi dashboard">
+            </div>
+          </div>
+          <div class="manual-history-fields">
+            <div class="form-group"><label for="manualHistoryActivity">Aktivitas</label><textarea id="manualHistoryActivity" rows="4" placeholder="Tuliskan aktivitas yang dikerjakan..."></textarea></div>
+            <div class="form-group"><label for="manualHistoryLearning">Pembelajaran</label><textarea id="manualHistoryLearning" rows="4" placeholder="Tuliskan pembelajaran atau skill yang diperoleh..."></textarea></div>
+            <div class="form-group"><label for="manualHistoryChallenge">Kendala & solusi</label><textarea id="manualHistoryChallenge" rows="4" placeholder="Tuliskan kendala dan solusi, atau jelaskan jika tidak ada kendala..."></textarea></div>
+          </div>
+          <div class="manual-history-actions"><button id="btnSaveManualHistory" class="btn-primary">💾 Simpan ke Riwayat</button></div>
+        </div>
+
         <div class="card">
           <div class="search-bar">
             <input type="text" id="searchHistory" placeholder="🔍 Cari berdasarkan aktivitas, tanggal, atau kata kunci...">
